@@ -4,13 +4,31 @@
 [![Codecov](https://codecov.io/gh/DarrylGamroth/iris-gentl/branch/main/graph/badge.svg)](https://codecov.io/gh/DarrylGamroth/iris-gentl)
 
 Iris GenTL is a C library for discovering cameras, configuring GenApi features,
-and acquiring frames. It can stream from multiple GenTL Producers (`.cti`
-files) in one process.
+and acquiring frames on Linux x86-64. One process can use multiple GenTL
+Producers (`.cti` files).
 
-- Receive borrowed buffers through nonblocking polls or a finite wait. Normal capture after startup makes zero Iris heap allocations.
-- Supply caller-owned buffers and inspect image, chunk, multipart, and GenDC metadata.
-- Poll for complete rows on producers that expose a stable, CPU-visible image prefix.
-- Browse and configure GenApi features on remote devices and GenTL modules.
+| To | Start here |
+| --- | --- |
+| Try capture without a camera | [Quick start](#quick-start) |
+| Install a release package | [Binary packages](#binary-packages) |
+| Discover, configure, and capture from a camera | [User guide](docs/guide.md) |
+| Use Iris from C or C++ | [Examples](examples/README.md) · `iris.h` |
+| Integrate with an existing event loop | [GLib and libuv examples](examples/README.md) |
+
+## Quick start
+
+Follow [Build and test](#build-and-test) to build Iris and the in-tree mock
+producer. Run these commands from the repository root.
+
+```sh
+IRIS_FAULT=progressive-pool build/iris-gentl info --cti "$PWD/build/iris-test-cti.cti"
+IRIS_FAULT=progressive-pool build/iris-gentl acquire 3 \
+  --cti "$PWD/build/iris-test-cti.cti" --serial test-serial --timeout 1000
+```
+
+The second command prints the dimensions, format, and byte count for three
+mock images. To use a camera, open its producer's CTI with the serial from
+`info`. Capture uses the camera's current settings.
 
 ## Binary packages
 
@@ -23,7 +41,7 @@ the release's `SHA256SUMS`. [GitHub releases](https://github.com/DarrylGamroth/i
 | Ubuntu 24.10 amd64 | `*_ubuntu24.10_amd64.deb` | `sudo apt install ./iris-gentl_VERSION_ubuntu24.10_amd64.deb` |
 | CentOS 7.9 x86-64 | `*-centos7.9-x86_64.tar.gz` | Extract into a directory of your choice. Run `bin/iris-capture` from the extracted prefix. |
 
-The v0.2.4 packages include `libiris`, `iris.h`, `iris-capture`, `iris-gentl`,
+The v0.2.5 packages include `libiris`, `iris.h`, `iris-capture`, `iris-gentl`,
 and EMVA's unmodified GenApi runtime with its notices. The Debian and Ubuntu packages use GenApi
 3.5.1. The CentOS tarball uses GenApi 3.5.0 for glibc 2.17 and requires the
 CentOS `libarchive`, `libxml2`, and `libstdc++` runtime packages. Supply the
@@ -41,7 +59,7 @@ C and C++17 compilers, CMake 3.18 or newer, and the libxml2 and libarchive
 development packages (`libxml2-dev` and `libarchive-dev` on Debian and Ubuntu).
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
@@ -50,7 +68,9 @@ Building Iris uses the GenApi SDK headers, the GenApi runtime libraries, and the
 
 For an offline build, set `GENICAM_ROOT` to an unpacked SDK and runtime, then configure with `-DIRIS_DOWNLOAD_EMVA=OFF -DGENTL_INCLUDE_DIR=/path/to/gentl`.
 
-GitHub Actions runs the in-tree mock CTI suite, including concurrent capture and sanitizer checks. Codecov reports line coverage for the consumer and CLI. See the [user guide](docs/guide.md#mock-cti-tests-and-coverage) for local validation.
+GitHub Actions runs the in-tree mock CTI suite, including concurrent capture and
+sanitizer checks. Codecov reports line coverage for the consumer and CLI. See
+*Contributor validation* in the [user guide](docs/guide.md) for local checks.
 
 ## Install and use
 
@@ -63,7 +83,7 @@ source install needs the Iris library and GenApi runtime on the loader's
 search path. The downloaded runtime is in
 `build/_deps/emva/genapi-3.5.1/bin/Linux64_x64`. The release packages use
 `-DIRIS_BUNDLE_GENAPI=ON` to install GenApi beside Iris with a relative loader
-path. See the [environment settings](docs/guide.md#environment).
+path. The [user guide](docs/guide.md) lists the environment settings.
 
 Use `iris-gentl` to discover cameras, inspect GenApi features, and capture
 frames. Set `GENICAM_GENTL64_PATH` to the directories containing your CTIs
@@ -76,16 +96,22 @@ build/iris-gentl features --cti producer.cti 'Trigger*'
 build/iris-gentl acquire --cti producer.cti --serial CAMERA_SERIAL
 ```
 
-See the [command-line guide](docs/guide.md#command-line-tool) for feature
-configuration, snapshot comparison, event decoding, raw frame output, and
-capture diagnostics.
+The [user guide](docs/guide.md) shows how to use the CLI for feature configuration,
+snapshot comparison, event decoding, raw frame output, and capture diagnostics.
 
 ## Documentation
 
-See the [user guide](docs/guide.md), [C API reference](inc/iris.h), and [runnable C and C++ examples](examples/README.md). Run `doxygen docs/Doxyfile` to generate the HTML reference under `build-docs/html`.
+The C API reference is in `inc/iris.h`. Run `doxygen docs/Doxyfile` to generate
+the HTML reference under `build-docs/html`.
 
-The C API and ABI are provisional. Use the header that matches `libiris` and rebuild clients when updating Iris.
+Iris lends image buffers through nonblocking polls or a finite wait. It
+supports caller-owned buffers, chunk data, multipart and GenDC payloads,
+and progressive row capture on supporting producers. See *Acquire frames*
+in the [user guide](docs/guide.md) for the receive and ownership rules.
+
+The C API and ABI are provisional. Use the header that matches `libiris` and
+rebuild clients when updating Iris.
 
 ## License
 
-Iris is available under the [MIT License](LICENSE). EMVA's GenApi SDK, runtime, and GenTL reference header are separately licensed. [EMVA GenICam license](https://www.emva.org/wp-content/uploads/GenICam_License_20231009.pdf)
+Iris is available under the [MIT License](./LICENSE). EMVA's GenApi SDK, runtime, and GenTL reference header are separately licensed. [EMVA GenICam license](https://www.emva.org/wp-content/uploads/GenICam_License_20231009.pdf)

@@ -1,12 +1,14 @@
 PROJECT_NAME           = "Iris GenTL"
 OUTPUT_DIRECTORY       = build-docs
-INPUT                  = inc/iris.h docs/guide.md README.md \
-                         examples/README.md examples/features.c examples/configure_and_acquire.cpp \
-                         examples/software_trigger.c
+INPUT                  = inc/iris.h docs/guide.md README.md examples/README.md
 USE_MDFILE_AS_MAINPAGE = docs/guide.md
+MARKDOWN_ID_STYLE      = GITHUB
 OPTIMIZE_OUTPUT_FOR_C  = YES
 FULL_PATH_NAMES        = NO
 GENERATE_HTML          = YES
+HTML_EXTRA_FILES       = LICENSE examples/features.c examples/configure_and_acquire.cpp \
+                         examples/software_trigger.c examples/event_loop.c examples/event_loop.h \
+                         examples/glib_capture.c examples/libuv_capture.c
 GENERATE_LATEX         = NO
 HAVE_DOT               = NO
 QUIET                  = YES

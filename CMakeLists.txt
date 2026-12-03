@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.18)
-project(iris VERSION 0.2.4 DESCRIPTION "Iris GenTL" LANGUAGES C CXX)
+project(iris VERSION 0.2.5 DESCRIPTION "Iris GenTL" LANGUAGES C CXX)
 include(GNUInstallDirs)
 include(CTest)
 option(IRIS_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
@@ -151,6 +151,14 @@ if(BUILD_TESTING)
     add_test(NAME example-mock-software-trigger COMMAND iris-example-software-trigger $<TARGET_FILE:iris-test-cti>)
     set_tests_properties(example-mock-software-trigger PROPERTIES TIMEOUT 10
         ENVIRONMENT "IRIS_FAULT=progressive-trigger")
+    foreach(event_loop IN ITEMS glib libuv)
+        if(TARGET iris-example-${event_loop})
+            add_test(NAME example-${event_loop} COMMAND iris-example-${event_loop}
+                $<TARGET_FILE:iris-test-cti> test-serial)
+            set_tests_properties(example-${event_loop} PROPERTIES TIMEOUT 10
+                ENVIRONMENT "IRIS_FAULT=progressive-pool")
+        endif()
+    endforeach()
     add_test(NAME gentl-cli COMMAND "${CMAKE_COMMAND}"
         "-DCLI=$<TARGET_FILE:iris-gentl>" "-DCTI=$<TARGET_FILE:iris-test-cti>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/gentl_cli.cmake")

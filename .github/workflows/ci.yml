@@ -27,11 +27,12 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libarchive-dev libxml2-dev
+          sudo apt-get install -y libarchive-dev libxml2-dev libglib2.0-dev libuv1-dev pkg-config
 
       - name: Build and test
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+            -DIRIS_EXAMPLE_GLIB=ON -DIRIS_EXAMPLE_LIBUV=ON
           cmake --build build --parallel
           ctest --test-dir build --output-on-failure --no-tests=error
 

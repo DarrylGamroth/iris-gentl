@@ -2,55 +2,16 @@
 
 Iris GenTL is a Linux x86-64 C library for camera discovery, GenApi feature access, and image acquisition through GenTL Producers. The public header, `iris.h`, works in both C and C++. Include it directly in either language and link with `-liris`.
 
+- [Find a producer and use the CLI](#command-line-tool)
+- [Open a device and stream in C or C++](#discovery-and-ownership)
+- [Configure GenApi features](#configure-features)
+- [Receive frames and manage buffers](#acquire-frames)
+- [Integrate with an event loop](#poll-from-an-application-event-loop)
+- [Run mock and simulator tests](#contributor-validation)
+
 ## Build and install
 
-Follow the [build instructions](../README.md#build-and-test) to configure CMake. The default configure step downloads any missing EMVA dependencies. To use a custom SDK layout, set `GENAPI_INCLUDE_DIR` and `CMAKE_LIBRARY_PATH` to the GenApi headers and runtime library directories.
-
-### Mock CTI tests and coverage
-
-The default CTest suite builds `iris-test-cti.cti` from `tests/fault_cti.cpp`.
-The mixed-producer test loads two copies of this in-tree CTI, announces a
-caller-owned buffer to each, and verifies nonblocking capture while one
-stream restarts. The mock producer uses the GenTL header and needs no camera
-SDK. Iris still uses the EMVA GenApi runtime to load the mock's XML.
-
-Use `IRIS_FAULT=progressive-pool` for the mock's multi-buffer mode. It accepts
-up to 16 producer-allocated or caller-owned buffers and returns them in queue
-order. The optional `IRIS_MOCK_MIN_BUFFERS` sets the minimum reported by the
-producer. `IRIS_MOCK_EXPECT_BUFFERS` makes acquisition start fail unless
-the exact count has been announced.
-
-GitHub Actions runs this suite on pushes to `main`, pull requests, and a weekly
-schedule. CI runs both a normal build and a build with AddressSanitizer and
-UndefinedBehaviorSanitizer. Use `-DIRIS_SANITIZERS=ON` for a local
-sanitizer build. The normal build measures heap allocations because ASan
-supplies its own allocator interceptors.
-
-Keep gcov files outside the workspace by using a temporary build directory.
-
-```sh
-coverage_build=$(mktemp -d /tmp/iris-coverage.XXXXXX)
-cmake -S . -B "$coverage_build" -DIRIS_COVERAGE=ON
-cmake --build "$coverage_build" --target coverage --parallel
-```
-
-The coverage target requires at least 90% line coverage separately for the
-consumer and the CLI.
-
-### Optional external simulators
-
-For local integration tests with external GenTL producers, supply CTI paths
-and any producer-specific environment as semicolon-separated `NAME=VALUE`
-entries. The in-tree mock remains the default test suite.
-
-| CMake option | Input |
-| --- | --- |
-| `IRIS_TRIGGER_CTI` | Producer that supports stream-only acquisition and `TriggerSoftware`. |
-| `IRIS_TRIGGER_ENVIRONMENT` | Environment entries for the triggered producer. |
-| `IRIS_CONTINUOUS_CTI` | Producer that supports continuous acquisition, `ExposureTime`, and feature invalidation. |
-| `IRIS_CONTINUOUS_SERIAL` | Serial number to select for the continuous stream. |
-| `IRIS_CONTINUOUS_ENVIRONMENT` | Environment entries for the continuous producer. |
-| `IRIS_NATIVE_RING_ENVIRONMENT` | Optional settings to enable native-ring coverage with both producers. |
+Follow *Build and test* in the [README](../README.md) to configure CMake. The default configure step downloads any missing EMVA dependencies. To use a custom SDK layout, set `GENAPI_INCLUDE_DIR` and `CMAKE_LIBRARY_PATH` to the GenApi headers and runtime library directories.
 
 ## Environment
 
@@ -108,8 +69,8 @@ iris-gentl play 100 --cti producer.cti --timeout 1000 --json
   `acquire`.
 
 Run `iris-gentl --help` for the complete option list.
-The [software-triggered capture example](../examples/README.md#software-triggered-capture-with-the-cli)
-uses the in-tree CTI and can run without a camera SDK.
+The [examples](../examples/README.md) show how to use the CLI for
+software-triggered capture with the in-tree CTI.
 
 Use `--json` for newline-delimited JSON output from `info`, `features`,
 `describe`, `get`, `snapshot`, `diff`, `event`, `acquire`, and `play`.
@@ -150,6 +111,8 @@ On shutdown, stop each stream, release outstanding frames, close streams, close 
 
 The [C feature example](../examples/README.md) demonstrates metadata, access, constraints, typed writes, readback, and selector-dependent settings. The C++ example configures exposure and acquisition mode before polling frames.
 
+### Discover features and node maps
+
 Use `iris_node_map_browse(map, NULL, IRIS_CATEGORY_FEATURES, &list)` to list the direct children of `Root`. For entries of type `IRIS_FEATURE_CATEGORY`, use the entry name to browse the next level. `IRIS_SELECTED_FEATURES` lists the features a selector controls. `IRIS_SELECTING_FEATURES` lists the selectors that control a feature. The returned names can be used with the typed accessors. A snapshot includes display name, description, tooltip, visibility, type, and access. Access is captured at query time. Requery it when a selector or device state changes. Close each snapshot with `iris_feature_list_close`.
 
 Use `iris_feature_metadata` to look up the same fields by feature name, plus the GenApi display representation for Integer and Float nodes and the notation and precision for Float nodes. A size query returns the scalar metadata. Supply a character buffer on the next call to copy the four strings into caller-owned storage. [GenApi display metadata](https://www.emva.org/wp-content/uploads/GenICam_Standard_v2_1_1.pdf)
@@ -158,6 +121,8 @@ Use `iris_node_map_list_features` for a flat, name-sorted snapshot. By default i
 
 Call `iris_device_node_map(device, IRIS_REMOTE_DEVICE, &map)` for camera features. The other module selectors reach the system, interface, or local device. Use `iris_stream_node_map` for a data stream. Borrowed maps follow their owner's lifetime. The system and interface maps are shared with other open devices that use those modules.
 
+### Inspect or override the GenApi description
+
 Iris tries the indexed GenTL XML URLs in producer order, then the legacy URL list if needed. It uses the first local register or file XML/ZIP that loads and connects to the port. Relative file URLs resolve from the CTI directory. Vendor web URLs are skipped. Use `iris_node_map_xml_info` to inspect the selected URL and any schema and file versions supplied through the indexed GenTL API. [GenTL 1.6, §4.1.2](https://www.emva.org/wp-content/uploads/GenICam_GenTL_1_6.pdf)
 
 To supply the remote device's GenApi description, set `remote_xml_path` in `iris_device_open_options_t` and open with `iris_device_open_with_options`. Pass a local XML file or a ZIP containing one XML document. Relative paths resolve from the process working directory. Iris loads and connects the file during open, and a failed override returns an error. Choose a description that matches the device's remote port and register layout. Each device can choose its own description. Feature access, remote events, and chunk decoding use that device's remote map.
@@ -165,6 +130,8 @@ To supply the remote device's GenApi description, set `remote_xml_path` in `iris
 Source inspection reports `IRIS_XML_IS_OVERRIDE` and an absolute file URL for an override. Producer URL indices and advertised versions apply only to descriptions selected through GenTL. The file can be removed after open because Iris retains the loaded XML.
 
 Use `iris_node_map_xml` to copy the loaded description, including the XML member of a ZIP with one XML document. Use `iris_feature_xml` for a UTF-8 element by its XML `Name` attribute. XML names can differ from the names GenApi generates at runtime. A repeated XML name returns `IRIS_AMBIGUOUS`. Source inspection uses the bytes retained at map load, so it works even if the original file is replaced.
+
+### Read, write, and invalidate values
 
 - Use `iris_feature_info` to check type and access in the current selector state. After changing a selector, query access, range, or enumeration entries again before using a dependent node. Serialize multi-call selector sequences when another thread can change the same selector.
 - Use the typed accessors for Integer, Float, Boolean, String, and Enumeration nodes. Numeric values use the node's units. For example, read the unit before interpreting an exposure value. Range calls describe continuous, fixed, or list increments. Query discrete values only for list mode.
@@ -175,11 +142,15 @@ Use `iris_node_map_xml` to copy the loaded description, including the XML member
 
 After an out-of-band change, call `iris_feature_invalidate` with the changed node's name to invalidate it and its GenApi dependents. Use `iris_node_map_invalidate` if the affected nodes are unknown. Later queries refresh invalidated cache entries as needed. Both calls work without an event subscription. [GenApi caching](https://www.emva.org/wp-content/uploads/GenICam_Standard_v2_1_1.pdf)
 
-Use `iris_feature_write_batch` when several feature writes on one node map must run in order without interleaving with other Iris feature calls. List the selector write before its dependent writes. The batch stops on the first error and reports how many writes succeeded. Earlier writes and selector changes remain in effect. A failing write can itself affect the device. The [software-trigger example](../examples/README.md#software-triggered-capture-in-c) shows how to apply a batch and verify the final settings.
+### Apply ordered feature writes
+
+Use `iris_feature_write_batch` when several feature writes on one node map must run in order without interleaving with other Iris feature calls. List the selector write before its dependent writes. The batch stops on the first error and reports how many writes succeeded. Earlier writes and selector changes remain in effect. A failing write can itself affect the device. The C software-trigger example applies a batch and verifies the final settings. [Iris examples](../examples/README.md)
 
 To use the producer's native GenTL port stack, call `iris_node_map_start_stacking`, stage named GenApi text values with `iris_node_map_stack_add`, then call `iris_node_map_write_stack`. Call `iris_node_map_cancel_stack` to discard pending writes. Each node map has its own stack. Iris preserves entry order, including repeated writes to a selector, and applies the stack under the feature lock. Ordinary feature setters still take effect immediately.
 
 GenApi groups register writes and can submit a group before a read required by a later feature. The producer reports the number of completed register writes. A feature can touch several registers, and GenApi can continue after rejecting a staged value. Use the returned status and `iris_last_error` to detect failure, then read back the affected settings before retrying. The stack is consumed even when execution fails. If the producer lacks stacked writes, applications can use `iris_feature_write_batch` for ordered settings.
+
+### Access binary registers
 
 For binary GenApi features, use `iris_feature_register_info` to query the current byte address and length. Pass caller storage to `iris_feature_read_register` or `iris_feature_write_register` to transfer the whole register in port byte order. Reads bypass the GenApi value cache, and writes use the node's access rules and dependency invalidation. Selectors can change the register's address or length between calls. [GenApi register interface, §2.9.7](https://www.emva.org/wp-content/uploads/GenICam_Standard_v2_1_1.pdf)
 
@@ -197,19 +168,9 @@ Use `iris_node_map_try_get_event_snapshot` when you need to keep an event or pas
 
 Configure geometry, format, and triggering before `iris_stream_start`. With NULL start options, Iris allocates and queues the pool and manages both the host stream and remote acquisition. Use `IRIS_ACQUISITION_STREAM_ONLY` when the application manages the remote commands or a simulator has a separate trigger. Use a zero buffer count for the default, which respects the producer minimum.
 
-Some producers require a fixed pool size. For a producer-owned native ring, use the ring depth reported by `iris_stream_buffer_requirements` as the explicit buffer count. Leave `buffers` NULL so the producer can announce its native slots. Iris sets `TLParamsLocked` before announcing the pool and clears its lock after revoking the buffers. Release outstanding frames and finish cleanup before changing the next acquisition's geometry.
+The C software-trigger example configures a mock device, executes `TriggerSoftware` after stream start, and receives and releases one frame. [Iris examples](../examples/README.md)
 
-### Caller-owned host buffers
-
-After configuration, call `iris_stream_buffer_requirements` and prepare at least the reported minimum number of writable, aligned host buffers. Give each `iris_buffer_t` its address, capacity, and an optional application pointer. Set `iris_start_options_t.buffers` to the array and `buffer_count` to the exact array length. Iris announces the supplied memory directly and returns the corresponding pointer in `frame.user_data`. Each buffer range must be reserved for that stream and must remain valid until revocation. The descriptor array itself is only needed during start.
-
-After a successful start or a failed start, release any borrowed frames and call `iris_stream_stop` successfully before freeing the storage. Retry stop if cleanup fails. If you stop while holding a frame, release it and stop again, or close the stream successfully, before freeing the storage. A producer can reject application memory or require reopening the stream before changing allocation mode.
-
-Space caller buffers on separate cache lines so another thread or the producer can touch a queued buffer while you read a borrowed one. On Linux x86-64, align each base to 64 bytes and the producer's required alignment. If carving buffers out of an arena, round the stride up to meet both alignments. Standalone buffers allocated by Iris as a fallback are cache-line aligned. Producers control the alignment of any buffers they allocate.
-
-Iris accepts CPU-accessible host addresses through standard GenTL announcement. Direct DMA-BUF file descriptor import and device-only GPU buffers require producer extensions. If a producer accepts a CPU mapping through standard announcement, the application still owns the mapping and any required synchronization.
-
-See the [software-triggered mock example](../examples/README.md#software-triggered-capture-in-c) for configuring software triggering, executing `TriggerSoftware` after stream start, and receiving and releasing one frame.
+### Receive and release frames
 
 | Receive API | Ownership and scheduling |
 | --- | --- |
@@ -220,6 +181,58 @@ See the [software-triggered mock example](../examples/README.md#software-trigger
 `IRIS_OK` from explicit receive means a buffer completed. Check `frame.status` before using pixels. Only `IRIS_FRAME_COMPLETE` provides an image. Incomplete, unsupported, and invalid images may still carry metadata. Check `frame.valid` before using optional fields, and honor `stride_bytes` when traversing rows. Use `pixel_format_namespace` alongside `pixel_format`. Producer timestamps and host monotonic timestamps can have different clock origins.
 
 Use `frame.payload.valid` to check which GenTL payload fields the producer reported. The payload view includes type, announced capacity, bytes filled, data size, image offset, delivered height, and chunk indicators. When `frame.payload.data` is present, its byte extent is `frame.payload.size_filled`. This view can include padding, partial data, or non-image payloads. Use `frame.data` and `frame.image_size` for validated single-image pixels. Use the per-part views for multipart and GenDC, where the bytes written can be separated by gaps.
+
+### Poll from an application event loop
+
+Use a timer on the application's loop to call `iris_stream_poll`. Iris exposes
+frame readiness through receive calls. The public API supplies no file
+descriptor to register with the loop. Keep `iris_stream_wait_frame` on a
+capture thread or in a synchronous application.
+
+1. Open and start the stream before enabling the timer. Use one reader per
+   stream and associate the timer's state with that reader.
+2. On each tick, give `iris_stream_poll` a positive frame limit so it returns
+   control to the loop after a bounded number of completions. For several
+   streams, give each stream its own limit so one busy producer cannot consume
+   the entire tick.
+3. Treat `IRIS_OK` with zero deliveries as an idle tick and `IRIS_BUSY` as
+   a reason to retry on a later tick. End polling on `IRIS_STOPPED`. On
+   other errors, read `iris_last_error` for a negative status before making
+   another Iris call, then stop and recover the stream.
+4. Inspect `frame.status` in the inline handler. Keep Iris calls outside the
+   handler. If a worker or UI consumer needs pixels later, copy them into
+   application-owned storage before the handler returns and Iris releases the
+   buffer.
+5. Cancel the timer and let any active poll finish before stopping and closing
+   the stream. Keep the timer's state alive as long as the event loop can
+   access it.
+
+The timer period sets the polling cadence. Choose it and the frame limit
+with the camera's frame rate, buffer count, and other loop work in mind.
+The bound applies to the number of completions. Time spent in producer calls
+and frame handlers still contributes to loop latency.
+
+The [Iris examples](../examples/README.md) show the timer lifecycle in GLib
+and libuv. See [Poll multiple streams](#poll-multiple-streams) for polling
+two streams from the same loop.
+
+### Frame ownership
+
+Process a borrowed image before release, or copy it into application-owned storage if it must outlive the borrow. The descriptor's token belongs to the issuing stream. A valid release consumes the borrow even if requeue fails. If requeue fails, stop the stream to recover. After stop, frames already borrowed remain valid until released.
+
+### Announce buffers
+
+Some producers require a fixed pool size. For a producer-owned native ring, use the ring depth reported by `iris_stream_buffer_requirements` as the explicit buffer count. Leave `buffers` NULL so the producer can announce its native slots. Iris sets `TLParamsLocked` before announcing the pool and clears its lock after revoking the buffers. Release outstanding frames and finish cleanup before changing the next acquisition's geometry.
+
+#### Caller-owned host buffers
+
+After configuration, call `iris_stream_buffer_requirements` and prepare at least the reported minimum number of writable, aligned host buffers. Give each `iris_buffer_t` its address, capacity, and an optional application pointer. Set `iris_start_options_t.buffers` to the array and `buffer_count` to the exact array length. Iris announces the supplied memory directly and returns the corresponding pointer in `frame.user_data`. Each buffer range must be reserved for that stream and must remain valid until revocation. The descriptor array itself is only needed during start.
+
+After a successful start or a failed start, release any borrowed frames and call `iris_stream_stop` successfully before freeing the storage. Retry stop if cleanup fails. If you stop while holding a frame, release it and stop again, or close the stream successfully, before freeing the storage. A producer can reject application memory or require reopening the stream before changing allocation mode.
+
+Space caller buffers on separate cache lines so another thread or the producer can touch a queued buffer while you read a borrowed one. On Linux x86-64, align each base to 64 bytes and the producer's required alignment. If carving buffers out of an arena, round the stride up to meet both alignments. Standalone buffers allocated by Iris as a fallback are cache-line aligned. Producers control the alignment of any buffers they allocate.
+
+Iris accepts CPU-accessible host addresses through standard GenTL announcement. Direct DMA-BUF file descriptor import and device-only GPU buffers require producer extensions. If a producer accepts a CPU mapping through standard announcement, the application still owns the mapping and any required synchronization.
 
 ### Multipart and GenDC parts
 
@@ -232,8 +245,6 @@ Iris stores up to `IRIS_MAX_FRAME_PARTS` descriptors per buffer at start. Excess
 Keep the frame borrowed from `iris_stream_try_get_frame` or `iris_stream_wait_frame` and call `iris_frame_chunk_list` for a name-sorted snapshot of its readable chunk features. Use `iris_feature_list_get` to inspect names and types. Match the type to the corresponding `iris_frame_chunk_get_*` function for Integer, Float, Boolean, String, or Enumeration. Use `iris_frame_chunk_read_register` for raw register bytes, or `iris_frame_chunk_to_string` for GenApi text conversion. String, enumeration, and register reads accept a size query with a NULL destination and zero input size. Close the metadata snapshot with `iris_feature_list_close` whenever you finish using it. The snapshot can outlive the frame.
 
 Iris attaches the validated chunks only during each browse or read. The frame must remain borrowed while reading values. For GenDC, this uses one contiguous chunk metadata part described by the remote XML. Chunk operations can allocate and take control locks. Call them outside poll handlers.
-
-Process a borrowed image before release, or copy it into application-owned storage if it must outlive the borrow. The descriptor's token belongs to the issuing stream. A valid release consumes the borrow even if requeue fails. If requeue fails, stop the stream to recover. After stop, frames already borrowed remain valid until released.
 
 ### Poll rows during acquisition
 
@@ -287,8 +298,56 @@ For `IRIS_NOT_FOUND` or `IRIS_AMBIGUOUS` during discovery or open, check the CTI
 
 C++ exceptions that unwind through a compatible producer ABI are translated to C status at the Iris boundary. A CTI runs inside the process. Isolate it in a separate process if the application must survive a producer crash or abort.
 
+## Contributor validation
+
+### Mock CTI tests and coverage
+
+The default CTest suite builds `iris-test-cti.cti` from `tests/fault_cti.cpp`.
+The mixed-producer test loads two copies of this in-tree CTI, announces a
+caller-owned buffer to each, and verifies nonblocking capture while one
+stream restarts. The mock producer uses the GenTL header and needs no camera
+SDK. Iris still uses the EMVA GenApi runtime to load the mock's XML.
+
+Use `IRIS_FAULT=progressive-pool` for the mock's multi-buffer mode. It accepts
+up to 16 producer-allocated or caller-owned buffers and returns them in queue
+order. The optional `IRIS_MOCK_MIN_BUFFERS` sets the minimum reported by the
+producer. `IRIS_MOCK_EXPECT_BUFFERS` makes acquisition start fail unless
+the exact count has been announced.
+
+GitHub Actions runs this suite on pushes to `main`, pull requests, and a
+weekly schedule. The Release build also runs both event loop examples with
+the mock CTI. Use `-DIRIS_SANITIZERS=ON` to reproduce the AddressSanitizer and
+UndefinedBehaviorSanitizer build locally. The Release build measures heap
+allocations because ASan supplies its own allocator interceptors.
+
+Keep gcov files outside the workspace by using a temporary build directory.
+
+```sh
+coverage_build=$(mktemp -d /tmp/iris-coverage.XXXXXX)
+cmake -S . -B "$coverage_build" -DIRIS_COVERAGE=ON
+cmake --build "$coverage_build" --target coverage --parallel
+```
+
+The coverage target requires above 90% line coverage separately for the
+consumer and the CLI.
+
+### Optional external simulators
+
+For local integration tests with external GenTL producers, supply CTI paths
+and any producer-specific environment as semicolon-separated `NAME=VALUE`
+entries. The in-tree mock remains the default test suite.
+
+| CMake option | Input |
+| --- | --- |
+| `IRIS_TRIGGER_CTI` | Producer that supports stream-only acquisition and `TriggerSoftware`. |
+| `IRIS_TRIGGER_ENVIRONMENT` | Environment entries for the triggered producer. |
+| `IRIS_CONTINUOUS_CTI` | Producer that supports continuous acquisition, `ExposureTime`, and feature invalidation. |
+| `IRIS_CONTINUOUS_SERIAL` | Serial number to select for the continuous stream. |
+| `IRIS_CONTINUOUS_ENVIRONMENT` | Environment entries for the continuous producer. |
+| `IRIS_NATIVE_RING_ENVIRONMENT` | Optional settings to enable native-ring coverage with both producers. |
+
 ## API reference and compatibility
 
-Every public declaration and its ownership, parameter, and return contract are in [iris.h](../inc/iris.h). To generate the browsable reference from the repository root, run `doxygen docs/Doxyfile` and open `build-docs/html/index.html`.
+Every public declaration and its ownership, parameter, and return contract are in `iris.h`. To generate the browsable reference from the repository root, run `doxygen docs/Doxyfile` and open `build-docs/html/index.html`.
 
 The Linux x86-64 C API and ABI are provisional. Use the header that matches the library you build against and rebuild clients when updating Iris.
