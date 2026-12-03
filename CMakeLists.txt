@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.18)
-project(iris VERSION 0.2.5 DESCRIPTION "Iris GenTL" LANGUAGES C CXX)
+project(iris VERSION 0.2.6 DESCRIPTION "Iris GenTL" LANGUAGES C CXX)
 include(GNUInstallDirs)
 include(CTest)
 option(IRIS_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
@@ -160,6 +160,15 @@ if(BUILD_TESTING)
                 ENVIRONMENT "IRIS_FAULT=progressive-pool")
         endif()
     endforeach()
+    add_executable(iris-test-epoll-turns tests/example_epoll_turns.c examples/epoll_capture.c examples/capture.c)
+    target_include_directories(iris-test-epoll-turns PRIVATE examples)
+    target_compile_features(iris-test-epoll-turns PRIVATE c_std_11)
+    target_compile_options(iris-test-epoll-turns PRIVATE -Wall -Wextra -Werror)
+    target_link_libraries(iris-test-epoll-turns PRIVATE iris Threads::Threads)
+    target_link_options(iris-test-epoll-turns PRIVATE
+        "LINKER:--wrap=iris_stream_wait_frame" "LINKER:--wrap=epoll_wait" "LINKER:--wrap=iris_stream_stop")
+    add_test(NAME example-epoll-turns COMMAND iris-test-epoll-turns $<TARGET_FILE:iris-test-cti> test-serial)
+    set_tests_properties(example-epoll-turns PROPERTIES TIMEOUT 10 ENVIRONMENT "IRIS_FAULT=progressive-pool")
     add_test(NAME example-epoll-reader-exit COMMAND "${CMAKE_COMMAND}"
         "-DEPOLL=$<TARGET_FILE:iris-example-epoll>" "-DCTI=$<TARGET_FILE:iris-test-cti>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/example_epoll_reader_exit.cmake")
@@ -230,7 +239,8 @@ if(BUILD_TESTING)
                 --fail-under-line 90.01 --print-summary ${CMAKE_BINARY_DIR}
             DEPENDS iris-capture iris-mixed-mock iris-mock-buffer-pool iris-gentl iris-failures iris-progressive iris-nodes iris-feature-browse iris-feature-batch iris-events iris-feature-values
                     iris-nonblocking iris-test-cti iris-example-features iris-example-configure-and-acquire
-                    iris-example-software-trigger iris-payloads iris-write-stack ${event_loop_example_targets}
+                    iris-example-software-trigger iris-payloads iris-write-stack iris-test-epoll-turns
+                    ${event_loop_example_targets}
             WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
     endif()
 endif()

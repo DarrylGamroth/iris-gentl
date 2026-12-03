@@ -215,12 +215,15 @@ and frame handlers still contributes to loop latency.
 The [Iris examples](../examples/README.md) show the timer lifecycle in GLib
 and libuv. The Linux `epoll` example shows another way to use the same Iris
 API. A dedicated reader calls `iris_stream_wait_frame` and signals an
-application-owned `eventfd` when the first borrowed frame enters an empty queue.
-The loop processes a bounded batch per turn. The FD stays readable while frames
-remain queued, so a framework can use a level-triggered FD watch. Keep the
-reader as the sole caller of the stream's receive functions and release every
-borrowed frame after processing. See [Poll multiple streams](#poll-multiple-streams)
-for polling two streams from the same loop.
+application-owned `eventfd` after queuing a borrowed frame. A framework that
+accepts FD watches can also watch that descriptor. Keep the reader as the sole
+caller of the stream's receive functions and release every borrowed frame
+after processing. See [Poll multiple streams](#poll-multiple-streams) for
+polling two streams from the same loop.
+
+For a control loop that acts on each frame, call `iris_stream_wait_frame`
+on the control thread. Process each completion and release it on the issuing
+stream. This path avoids the application queue and its FD wakeup.
 
 ### Frame ownership
 

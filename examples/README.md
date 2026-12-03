@@ -129,17 +129,15 @@ shows the surrounding setup and teardown.
 
 [epoll_capture.c](epoll_capture.c) uses a blocking Iris reader and a queue of
 four borrowed frames. When the queue fills, the reader waits for space before
-dequeueing another frame from the Producer. The application owns both the queue
-and the notification FD.
+dequeueing another frame from the Producer. The epoll loop consumes one
+notification and processes one frame per turn. The application owns both the
+queue and the notification FD.
 
-The reader signals the `eventfd` as soon as it adds a frame to an empty queue.
-The loop processes up to four frames per turn. While the reader is running,
-the loop clears the notification when it takes the last queued frame. Both
-operations use the queue mutex so a new arrival can signal again after the
-queue empties. The FD stays readable while frames remain or the reader has
-exited.
-Applications can use the same pattern with `poll`, level-triggered `epoll`, or a
-level-triggered framework FD watcher.
+The reader publishes each frame before signaling an `eventfd` created with
+`EFD_SEMAPHORE`. Each read consumes one notification. The FD stays readable
+until the loop consumes all pending notifications, so the example uses
+level-triggered epoll. An existing application can watch the same kind of FD
+with `poll`, `epoll`, or a framework FD watcher.
 [Linux eventfd](https://man7.org/linux/man-pages/man2/eventfd.2.html) ·
 [Linux epoll](https://man7.org/linux/man-pages/man7/epoll.7.html)
 
