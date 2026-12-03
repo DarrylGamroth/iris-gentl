@@ -29,6 +29,7 @@ struct BufferPool {
     size_t head = 0;
     size_t minimum = 1;
     size_t expected = 0;
+    size_t event_error_after = 0;
     unsigned char pattern = 0;
     bool vary_pixels = false;
 };
@@ -425,7 +426,8 @@ EXPORT(GCInitLib)()
     pool.vary_pixels = std::getenv("IRIS_MOCK_VARY_PIXELS") != nullptr;
     if (mode("progressive-pool") &&
         (!read_buffer_count("IRIS_MOCK_MIN_BUFFERS", pool.minimum) ||
-         !read_buffer_count("IRIS_MOCK_EXPECT_BUFFERS", pool.expected)))
+         !read_buffer_count("IRIS_MOCK_EXPECT_BUFFERS", pool.expected) ||
+         !read_buffer_count("IRIS_MOCK_EVENT_ERROR_AFTER", pool.event_error_after)))
         return error(GC_ERR_INVALID_PARAMETER);
     queued = delivered = false;
     completions = failures = interface_closes = 0;
@@ -905,6 +907,7 @@ EXPORT(EventGetData)(EVENT_HANDLE event_handle, void *out, size_t *size, uint64_
         std::unique_lock lock(pool_queue_mutex, std::defer_lock);
         if (timeout) lock.lock();
         else if (!lock.try_lock()) return error(GC_ERR_TIMEOUT);
+        if (pool.event_error_after && completions == pool.event_error_after) return error(GC_ERR_IO);
         if (!pool.queued) {
             lock.unlock();
             std::this_thread::sleep_for(std::chrono::milliseconds(timeout));
@@ -922,6 +925,7 @@ EXPORT(EventGetData)(EVENT_HANDLE event_handle, void *out, size_t *size, uint64_
         const EVENT_NEW_BUFFER_DATA event{buffer, buffer->user};
         std::memcpy(out, &event, sizeof(event));
         *size = sizeof(event);
+        ++completions;
         return GC_ERR_SUCCESS;
     }
     if (mode("io-event")) return error(GC_ERR_IO);

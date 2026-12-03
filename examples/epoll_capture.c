@@ -24,8 +24,11 @@ typedef struct {
     size_t head;
     size_t count;
     bool stopping;
+    bool reader_done;
     bool reader_ok; // Written by the reader and checked after join.
 } frame_queue_t;
+
+typedef enum { QUEUE_EMPTY, QUEUE_FRAME, QUEUE_FD_ERROR } pop_result_t;
 
 static bool notify(int fd)
 {
@@ -35,6 +38,18 @@ static bool notify(int fd)
     } while (result < 0 && errno == EINTR);
     if (result == 0) return true;
     perror("eventfd_write");
+    return false;
+}
+
+static bool clear_notification(int fd)
+{
+    eventfd_t count;
+    int result;
+    do {
+        result = eventfd_read(fd, &count);
+    } while (result < 0 && errno == EINTR);
+    if (result == 0) return true;
+    perror("eventfd_read");
     return false;
 }
 
@@ -67,29 +82,41 @@ static void *read_frames(void *data)
         const size_t tail = (queue->head + queue->count) % QUEUE_CAPACITY;
         queue->frames[tail] = frame;
         ++queue->count;
+        // Keep the FD readable while the queue has work.
+        if (queue->count == 1) ok = notify(queue->ready_fd);
         pthread_mutex_unlock(&queue->mutex);
-        if (!notify(queue->ready_fd)) {
-            ok = false;
-            break;
-        }
+        if (!ok) break;
     }
-    // After all frame notifications, signal reader exit to wake a blocked loop.
+    // Keep the FD readable on exit, including after the last frame is popped.
+    pthread_mutex_lock(&queue->mutex);
+    queue->reader_done = true;
     queue->reader_ok = notify(queue->ready_fd) && ok;
+    pthread_mutex_unlock(&queue->mutex);
     return NULL;
 }
 
-static bool pop_frame(frame_queue_t *queue, iris_frame_t *frame)
+// During dispatch, report whether the queue still has frames. After join,
+// the caller passes NULL to return any remaining frames without using the FD.
+static pop_result_t pop_frame(frame_queue_t *queue, iris_frame_t *frame, bool *more)
 {
     pthread_mutex_lock(&queue->mutex);
-    const bool available = queue->count != 0;
-    if (available) {
+    pop_result_t result = QUEUE_EMPTY;
+    if (queue->count == 1 && more && !queue->reader_done &&
+        !clear_notification(queue->ready_fd)) {
+        // Leave the borrow in the queue for teardown.
+        result = QUEUE_FD_ERROR;
+    } else if (queue->count != 0) {
+        // Clearing readiness and removing the last frame share the mutex with
+        // enqueue and notify, so the next empty-to-nonempty transition wakes epoll.
         *frame = queue->frames[queue->head];
         queue->head = (queue->head + 1) % QUEUE_CAPACITY;
         --queue->count;
+        if (more) *more = queue->count != 0;
         pthread_cond_signal(&queue->space);
+        result = QUEUE_FRAME;
     }
     pthread_mutex_unlock(&queue->mutex);
-    return available;
+    return result;
 }
 
 static int64_t monotonic_ms(void)
@@ -120,26 +147,25 @@ static bool dispatch_frames(int epoll_fd, frame_queue_t *queue)
             perror("epoll_wait");
             return false;
         }
-        // EFD_SEMAPHORE consumes one notification. The eventfd stays readable
-        // while there are more notifications, so each turn can handle one frame.
-        eventfd_t count;
-        if (eventfd_read(event.data.fd, &count) < 0) {
-            if (errno == EINTR || errno == EAGAIN) continue;
-            perror("eventfd_read");
-            return false;
+        // Bound work per turn even if the reader is adding frames. Any frames
+        // left in the queue keep level-triggered epoll ready for the next turn.
+        for (size_t i = 0; i < QUEUE_CAPACITY && complete < TARGET_FRAMES; ++i) {
+            iris_frame_t frame;
+            bool more;
+            const pop_result_t result = pop_frame(queue, &frame, &more);
+            if (result == QUEUE_FD_ERROR) return false;
+            if (result == QUEUE_EMPTY) {
+                fputs("Capture reader exited\n", stderr);
+                return false;
+            }
+            if (frame.status == IRIS_FRAME_COMPLETE) {
+                // Process frame.data here, while the buffer is borrowed.
+                printf("Frame %zu (%" PRIu64 "x%" PRIu64 ", %zu bytes)\n",
+                       ++complete, frame.width, frame.height, frame.image_size);
+            }
+            if (!CHECK(iris_stream_release_frame(queue->stream, &frame))) return false;
+            if (!more) break;
         }
-
-        iris_frame_t frame;
-        if (!pop_frame(queue, &frame)) {
-            fputs("Capture reader exited\n", stderr);
-            return false;
-        }
-        if (frame.status == IRIS_FRAME_COMPLETE) {
-            // Process frame.data here, while the buffer is borrowed.
-            printf("Frame %zu (%" PRIu64 "x%" PRIu64 ", %zu bytes)\n",
-                   ++complete, frame.width, frame.height, frame.image_size);
-        }
-        if (!CHECK(iris_stream_release_frame(queue->stream, &frame))) return false;
     }
     if (complete == TARGET_FRAMES) return true;
     fprintf(stderr, "Capture timed out after %zu complete frames\n", complete);
@@ -173,7 +199,7 @@ static bool run_reader(int epoll_fd, frame_queue_t *queue)
         abort(); // The reader may still be using the queue.
     }
     iris_frame_t frame;
-    while (pop_frame(queue, &frame)) {
+    while (pop_frame(queue, &frame, NULL) == QUEUE_FRAME) {
         if (!CHECK(iris_stream_release_frame(queue->stream, &frame))) ok = false;
     }
     return ok && queue->reader_ok;
@@ -181,7 +207,7 @@ static bool run_reader(int epoll_fd, frame_queue_t *queue)
 
 bool run_event_loop(iris_stream_t *stream)
 {
-    const int ready_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK | EFD_SEMAPHORE);
+    const int ready_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
     if (ready_fd < 0) {
         perror("eventfd");
         return false;
