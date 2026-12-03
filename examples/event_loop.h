@@ -4,7 +4,13 @@
 #include <iris.h>
 #include <stdbool.h>
 
-enum { POLL_INTERVAL_MS = 5, CAPTURE_TIMEOUT_MS = 5000 };
+enum { TARGET_FRAMES = 8, POLL_INTERVAL_MS = 5, CAPTURE_TIMEOUT_MS = 5000 };
+
+bool check_iris(iris_status_t status, const char *call);
+#define CHECK(call) check_iris((call), #call)
+
+// Return after all application polling has stopped and all frame borrows are released.
+bool run_event_loop(iris_stream_t *stream);
 
 typedef struct {
     iris_stream_t *stream;
@@ -15,6 +21,5 @@ typedef struct {
 typedef enum { CAPTURE_PENDING, CAPTURE_DONE, CAPTURE_FAILED } capture_result_t;
 
 capture_result_t poll_frames(capture_t *capture, uint64_t now_ms);
-bool run_event_loop(iris_stream_t *stream);
 
 #endif

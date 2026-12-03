@@ -13,7 +13,7 @@ Producers (`.cti` files).
 | Install a release package | [Binary packages](#binary-packages) |
 | Discover, configure, and capture from a camera | [User guide](docs/guide.md) |
 | Use Iris from C or C++ | [Examples](examples/README.md) · `iris.h` |
-| Integrate with an existing event loop | [GLib and libuv examples](examples/README.md) |
+| Integrate with an existing event loop | [epoll, GLib, and libuv examples](examples/README.md) |
 
 ## Quick start
 

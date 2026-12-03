@@ -10,6 +10,7 @@ programs are in `build/examples` and the mock CTI is in `build`. [Build instruct
 | Set exposure and poll frames | [C++ acquisition](#configure-and-acquire-in-c) | Use a continuous-acquisition producer |
 | Trigger each image in software | [CLI](#software-triggered-capture-with-the-cli) or [C](#software-triggered-capture-in-c) | Yes |
 | Receive and release a single completion | [Finite wait in C](#wait-for-a-frame-in-c) | See the C software-trigger example |
+| Wake the application on a frame | [Linux epoll and eventfd](#wait-for-frames-with-epoll) | Yes |
 | Poll on an application timer | [GLib or libuv](#integrate-with-an-event-loop) | Yes |
 
 ## Inspect and change camera features in C
@@ -124,9 +125,44 @@ release reports a producer error, its borrow has been consumed. Stop the
 stream to recover. The [C software-trigger example](software_trigger.c)
 shows the surrounding setup and teardown.
 
+## Wait for frames with epoll
+
+[epoll_capture.c](epoll_capture.c) uses a blocking Iris reader and a queue of
+four borrowed frames. When the queue fills, the reader waits for space before
+dequeueing another frame from the Producer. The epoll loop consumes one
+notification and processes one frame per turn. The application owns both the
+queue and the notification FD.
+
+The reader publishes each frame before signaling an `eventfd` created with
+`EFD_SEMAPHORE`. Each read consumes one notification. The FD stays readable
+until the loop consumes all pending notifications, so the example uses
+level-triggered epoll. An existing application can watch the same kind of FD
+with `poll`, `epoll`, or a framework FD watcher.
+[Linux eventfd](https://man7.org/linux/man-pages/man2/eventfd.2.html) ·
+[Linux epoll](https://man7.org/linux/man-pages/man7/epoll.7.html)
+
+The loop releases each frame after processing. At shutdown it wakes the
+reader, stops the stream to cancel any outstanding Iris wait, joins the
+reader, and releases any frames left in the queue. It can then close the
+notification FD and the stream.
+
+```sh
+cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build --target iris-example-epoll iris-test-cti
+IRIS_FAULT=progressive-pool \
+  build/examples/iris-example-epoll "$PWD/build/iris-test-cti.cti" test-serial
+ctest --test-dir build -R '^example-epoll$' --output-on-failure
+```
+
+The example prints each complete image's dimensions and byte count. It
+returns success after eight complete images and reports a timeout if it
+reaches its five-second deadline. For a camera configured for continuous
+acquisition, pass its CTI and serial number.
+
 ## Integrate with an event loop
 
-These programs use the same [Iris setup and polling code](event_loop.c).
+These programs use the same [Iris setup](capture.c) as the epoll example.
+GLib and libuv call the same [polling code](event_loop.c).
 Each timer tick polls for at most four completions and counts only complete
 images. The program exits after eight complete images or a five-second
 deadline. The [poll handler](event_loop.c) is where you can process an image

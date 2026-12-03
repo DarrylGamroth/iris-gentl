@@ -8,7 +8,8 @@ FULL_PATH_NAMES        = NO
 GENERATE_HTML          = YES
 HTML_EXTRA_FILES       = LICENSE examples/features.c examples/configure_and_acquire.cpp \
                          examples/software_trigger.c examples/event_loop.c examples/event_loop.h \
-                         examples/glib_capture.c examples/libuv_capture.c
+                         examples/capture.c examples/epoll_capture.c examples/glib_capture.c \
+                         examples/libuv_capture.c
 GENERATE_LATEX         = NO
 HAVE_DOT               = NO
 QUIET                  = YES

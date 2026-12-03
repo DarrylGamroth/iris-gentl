@@ -213,8 +213,13 @@ The bound applies to the number of completions. Time spent in producer calls
 and frame handlers still contributes to loop latency.
 
 The [Iris examples](../examples/README.md) show the timer lifecycle in GLib
-and libuv. See [Poll multiple streams](#poll-multiple-streams) for polling
-two streams from the same loop.
+and libuv. The Linux `epoll` example shows another way to use the same Iris
+API. A dedicated reader calls `iris_stream_wait_frame` and signals an
+application-owned `eventfd` after queuing a borrowed frame. A framework that
+accepts FD watches can also watch that descriptor. Keep the reader as the sole
+caller of the stream's receive functions and release every borrowed frame
+after processing. See [Poll multiple streams](#poll-multiple-streams) for
+polling two streams from the same loop.
 
 ### Frame ownership
 
@@ -315,8 +320,8 @@ producer. `IRIS_MOCK_EXPECT_BUFFERS` makes acquisition start fail unless
 the exact count has been announced.
 
 GitHub Actions runs this suite on pushes to `main`, pull requests, and a
-weekly schedule. The Release build also runs both event loop examples with
-the mock CTI. Use `-DIRIS_SANITIZERS=ON` to reproduce the AddressSanitizer and
+weekly schedule. The Release build also runs the epoll, GLib, and libuv
+examples with the mock CTI. Use `-DIRIS_SANITIZERS=ON` to reproduce the AddressSanitizer and
 UndefinedBehaviorSanitizer build locally. The Release build measures heap
 allocations because ASan supplies its own allocator interceptors.
 

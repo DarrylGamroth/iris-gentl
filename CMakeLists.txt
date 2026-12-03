@@ -151,7 +151,7 @@ if(BUILD_TESTING)
     add_test(NAME example-mock-software-trigger COMMAND iris-example-software-trigger $<TARGET_FILE:iris-test-cti>)
     set_tests_properties(example-mock-software-trigger PROPERTIES TIMEOUT 10
         ENVIRONMENT "IRIS_FAULT=progressive-trigger")
-    foreach(event_loop IN ITEMS glib libuv)
+    foreach(event_loop IN ITEMS epoll glib libuv)
         if(TARGET iris-example-${event_loop})
             add_test(NAME example-${event_loop} COMMAND iris-example-${event_loop}
                 $<TARGET_FILE:iris-test-cti> test-serial)
