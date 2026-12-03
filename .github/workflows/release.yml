@@ -55,12 +55,12 @@ jobs:
           docker run --rm \
             -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/iris-package:/work:ro" \
             "$IMAGE" bash /src/.github/scripts/package.sh "$TARGET" verify
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: iris-${{ matrix.target }}
           path: ${{ runner.temp }}/iris-package/release/*
           if-no-files-found: error
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.ref_type == 'tag' || inputs.verify_tag != ''
         with:
           name: fixture-${{ matrix.target }}
