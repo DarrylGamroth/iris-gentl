@@ -153,12 +153,17 @@ if(BUILD_TESTING)
         ENVIRONMENT "IRIS_FAULT=progressive-trigger")
     foreach(event_loop IN ITEMS epoll glib libuv)
         if(TARGET iris-example-${event_loop})
+            list(APPEND event_loop_example_targets iris-example-${event_loop})
             add_test(NAME example-${event_loop} COMMAND iris-example-${event_loop}
                 $<TARGET_FILE:iris-test-cti> test-serial)
             set_tests_properties(example-${event_loop} PROPERTIES TIMEOUT 10
                 ENVIRONMENT "IRIS_FAULT=progressive-pool")
         endif()
     endforeach()
+    add_test(NAME example-epoll-reader-exit COMMAND "${CMAKE_COMMAND}"
+        "-DEPOLL=$<TARGET_FILE:iris-example-epoll>" "-DCTI=$<TARGET_FILE:iris-test-cti>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/example_epoll_reader_exit.cmake")
+    set_tests_properties(example-epoll-reader-exit PROPERTIES TIMEOUT 10)
     add_test(NAME gentl-cli COMMAND "${CMAKE_COMMAND}"
         "-DCLI=$<TARGET_FILE:iris-gentl>" "-DCTI=$<TARGET_FILE:iris-test-cti>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/gentl_cli.cmake")
@@ -225,7 +230,7 @@ if(BUILD_TESTING)
                 --fail-under-line 90.01 --print-summary ${CMAKE_BINARY_DIR}
             DEPENDS iris-capture iris-mixed-mock iris-mock-buffer-pool iris-gentl iris-failures iris-progressive iris-nodes iris-feature-browse iris-feature-batch iris-events iris-feature-values
                     iris-nonblocking iris-test-cti iris-example-features iris-example-configure-and-acquire
-                    iris-example-software-trigger iris-payloads iris-write-stack
+                    iris-example-software-trigger iris-payloads iris-write-stack ${event_loop_example_targets}
             WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
     endif()
 endif()
